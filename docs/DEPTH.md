@@ -27,3 +27,15 @@ AI/ML / 传统ML · 园区夜间水表异常聚类与巡检工单排序
 | TRAP-52 | 水表簇 id 任意编号 | 按标签直接比 | 组合矩阵全局最优一对一 | `src/meterloss/consumption_clusters/medoids.py` | `tests/test_consumption_clusters.py::test_assignment_after_permutation` |
 | TRAP-53 | 请求同时带大流量表 | 重新计算批次尺度 | 冻结 medoid 和统计量 | `src/meterloss/consumption_clusters/medoids.py` | `tests/test_consumption_clusters.py::test_immutable_inference_score` |
 | TRAP-54 | 抄表策略版本更新 | 沿用旧签发摘要 | 源版本加入签名 | `src/meterloss/water_balance/audit.py` | `tests/test_water_balance.py::test_upstream_changes_dispatch_stamp` |
+
+## 观测不全夜窗的本班派次规则
+
+| 规则 | 业务情形 | 裁决 | 实现 | 测试 |
+|---|---|---|---|---|
+| 可行区间裁决 | 跨窗抄表遮住真实余流，均匀流量估算会误派 | 漏损在整个可行流量区间内都成立先听漏；仅部分流量越过告警线先补抄 | `src/meterloss/loss_screen/feasible_dispatch.py` `src/meterloss/night_windows/feasible.py` | `tests/test_night_dispatch_rules.py` |
+| 跨窗只计一次 | 同一段水量跨越相邻夜窗 | 半开区间按重叠分钟做 Fraction 分摊，各窗合计等于整段升数 | `src/meterloss/night_windows/feasible.py::apportionment_conserves` | `tests/test_night_dispatch_rules.py::test_half_open_apportionment_counts_cross_window_volume_once` |
+| 整夜无区间 | 整夜没有任何可用抄表区间，或夜窗覆盖不足/冲洗/生产 | 直接排补抄，不按均匀流量猜测 | `src/meterloss/loss_screen/feasible_dispatch.py::classify_feasible_window` | `tests/test_night_dispatch_rules.py::test_night_without_any_reading_interval_dispatches_reread` |
+| 迟到记录改派 | 迟到记录补齐断档后重算分级 | 已出发工单保留原派次，未出发工单按重算分级改派并留痕 | `src/meterloss/field_rounds/replan.py` | `tests/test_night_dispatch_rules.py::test_departed_ticket_keeps_original_dispatch_while_pending_regrades` |
+| 未舍入判级 | 余流贴近告警线，舍入后看似压线 | 阈值比较全程使用 Fraction 精确值，展示舍入不参与判级 | `src/meterloss/loss_screen/feasible_dispatch.py::alarm_decision` | `tests/test_night_dispatch_rules.py::test_unrounded_residual_flow_decides_grade` |
+
+可行流量上下界按每个抄表区间的物理上限（`max_rate` 升/分钟）推导：窗内升数上界取整段升数与「上限×窗内分钟」的较小者，下界取整段升数减去上限可排出窗外的部分且不低于零；整段都在窗内时上下界都等于实际升数。
